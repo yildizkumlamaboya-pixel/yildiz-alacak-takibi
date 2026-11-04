@@ -12,7 +12,7 @@ android {
         applicationId 'com.yildizkumlama.emanettakip'
         minSdk 21
         targetSdk 35
-        // Ayrı uygulama: eski Emanet Stok APK'sından bağımsız kurulur
+        // Bağımsız uygulama: veriler telefonda, internet gerekmez (eski sürümün üstüne kurulur)
         versionCode runNo
         versionName "1.${runNo}"
     }
@@ -37,5 +37,7 @@ android {
 }
 
 dependencies {
-    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.documentfile:documentfile:1.0.1'
+    implementation 'androidx.core:core:1.13.1'
 }

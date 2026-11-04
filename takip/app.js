@@ -1,8 +1,6 @@
-/* Yıldız Emanet Takip – tek kullanıcılı emanet stok takibi (Supabase et_* fonksiyonları) */
+/* Yıldız Emanet Takip – tek kullanıcılı emanet stok takibi. Veriler telefonda (local.js), yedek seçilen klasörde. */
 'use strict';
 const $ = id => document.getElementById(id);
-const CFG = window.ET_CONFIG || {};
-const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_KEY);
 const PASS_KEY = 'et_oturum', FIRM_KEY = 'et_firma';
 let pass = '';
 let firms = [], products = [], shipments = [], moves = [];
@@ -31,14 +29,14 @@ function notify(msg, type = 'success') {
   notify.t = setTimeout(() => t.classList.add('d-none'), type === 'danger' ? 6000 : 3000);
 }
 async function rpc(fn, params = {}) {
-  const { data, error } = await sb.rpc(fn, { p_pass: pass, ...params });
-  if (error) {
-    const m = /Could not find the function|schema cache/i.test(error.message)
-      ? "Supabase'de 20 ve 21 numaralı SQL dosyaları çalıştırılmalı." : error.message;
-    notify(m, 'danger');
+  try {
+    const data = await LDB.call(fn, params);
+    return data == null ? true : data;
+  } catch (e) {
+    console.error(e);
+    notify(e.message || String(e), 'danger');
     return undefined;
   }
-  return data === null ? true : data;
 }
 const firmById = id => firms.find(f => f.id === id) || {};
 const prodById = id => products.find(p => p.id === id) || {};
@@ -83,13 +81,16 @@ async function login(saved) {
   const p = saved || $('loginPass').value;
   if (!p) return notify('Şifre giriniz.', 'warning');
   $('loginBtn').disabled = true;
-  const { error } = await sb.rpc('et_login', { p_pass: p });
+  const ok = await rpc('et_login', { p_pass: p });
   $('loginBtn').disabled = false;
-  if (error) {
-    if (saved) { lsSet(PASS_KEY, null); return; }
-    return notify(/Could not find|schema cache/i.test(error.message) ? "Supabase'de 20 ve 21 numaralı SQL dosyaları çalıştırılmalı." : error.message, 'danger');
+  if (ok !== true) {
+    if (saved) { lsSet(PASS_KEY, null); $('login').classList.remove('d-none'); return; }
+    return notify('Şifre hatalı.', 'danger');
   }
-  pass = p; lsSet(PASS_KEY, p); $('loginPass').value = '';
+  enter(p);
+}
+async function enter(p) {
+  pass = p || 'acik'; if (p) lsSet(PASS_KEY, p); $('loginPass').value = '';
   $('login').classList.add('d-none');
   $('nav').classList.remove('d-none'); $('headBtns').classList.replace('d-none', 'd-flex');
   document.body.classList.add('in');
@@ -97,6 +98,7 @@ async function login(saved) {
   go(location.hash.slice(1) || 'ana', true);
 }
 function logout() {
+  if (!LDB.hasPass()) return notify('Şifre tanımlı değil; çıkış için önce Ayarlar\'dan şifre koyun.', 'warning');
   pass = ''; lsSet(PASS_KEY, null);
   location.hash = ''; location.reload();
 }
@@ -128,7 +130,7 @@ window.addEventListener('popstate', () => {
 
 function render() {
   renderChips();
-  const map = { ana: renderHome, sevk: renderShips, depo: () => { renderStock(); renderProducts(); }, har: () => { fillMoveProducts(); renderMoves(); }, rapor: renderReport, ayar: renderFirms };
+  const map = { ana: renderHome, sevk: renderShips, depo: () => { renderStock(); renderProducts(); }, har: () => { fillMoveProducts(); renderMoves(); }, rapor: renderReport, ayar: () => { renderFirms(); renderBackup(); } };
   try { (map[current] || renderHome)(); } catch (e) { console.error(e); notify('Görüntüleme hatası: ' + e.message, 'danger'); }
 }
 function renderChips() {
@@ -154,6 +156,16 @@ function renderHome() {
     <div class="col-6"><div class="stat clickable" onclick="go('depo')"><div class="tiny text-secondary">Uyarıdaki ürün</div><div class="v ${low.length ? 'text-danger' : ''}">${low.length}</div><div class="tiny text-secondary">uyarı seviyesinin altında</div></div></div>`;
   $('homeWarn').innerHTML = low.length ? `<div class="alert alert-danger py-2 small mb-3"><b>Az kalanlar:</b> ${low.map(([p, s]) => `${esc(p.name)} (${num(s.kalan)} L)`).join(', ')}</div>` : '';
   $('homeShips').innerHTML = ss.slice(0, 5).map(shipCard).join('') || emptyCard('Henüz sevkiyat yok. "Sevkiyat Gir" ile ilk kaydı ekleyin.');
+  homeBackupNote();
+}
+async function homeBackupNote() {
+  let el = $('homeBackup');
+  if (!el) { el = document.createElement('div'); el.id = 'homeBackup'; $('homeWarn').before(el); }
+  const name = Yedek.canPick() ? await Yedek.io.name() : 'x';
+  const empty = LDB.isEmpty();
+  el.innerHTML = empty
+    ? `<div class="alert alert-info py-2 small mb-3"><b>Hoş geldiniz.</b> Veriler bu telefonda saklanır. Önceden aldığınız bir yedek varsa veya eski online sistemdeki verileri almak isterseniz <a href="#ayar" onclick="go('ayar');return false">Ayarlar › Veriler ve yedek</a> bölümünü açın.</div>`
+    : !name ? `<div class="alert alert-warning py-2 small mb-3 clickable" onclick="go('ayar')"><i class="bi bi-exclamation-triangle"></i> <b>Yedek klasörü seçilmedi.</b> Verilerin kaybolmaması için dokunup bir yedek klasörü seçin.</div>` : '';
 }
 const emptyCard = t => `<div class="card p-3 text-center text-secondary small">${t}</div>`;
 
@@ -216,7 +228,8 @@ function shareShipment(id) {
   const s = shipments.find(x => x.id === id); if (!s) return;
   const lines = s.items.map(i => { const p = prodById(i.product_id); return `• ${prodLabel(p)}: ${num(i.boya)} L boya${Number(i.sert) ? ' + ' + num(i.sert) + ' L sertleştirici' : ''}`; });
   const txt = `*Yıldız Kumlama Boya – Teslim alınan sevkiyat*\n${firmById(s.firm_id).name} • İrsaliye ${s.irsaliye || '-'} • ${fmtD(s.ship_date)}\n${lines.join('\n')}\n*Toplam: ${num(shipTotal(s))} L*`;
-  window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
+  const u = 'https://wa.me/?text=' + encodeURIComponent(txt);
+  if (APP) APP.openUrl(u); else window.open(u, '_blank');
 }
 async function deleteShipment(id) {
   if (!confirm('Bu sevkiyat silinsin mi? Litreler emanete geri eklenir.')) return;
@@ -521,6 +534,15 @@ async function showPhoto(id) {
   if (!d || d === true) return notify('Belge bulunamadı.', 'warning');
   const s = shipments.find(x => x.id === id) || {};
   const name = `irsaliye-${String(s.irsaliye || id).replace(/[^\w.-]+/g, '_')}`;
+  if (APP) {
+    const ext = isPdf(d) ? 'pdf' : 'jpg', mime = isPdf(d) ? 'application/pdf' : 'image/jpeg', b = d.split(',')[1];
+    window._irsBelge = { name: `${name}.${ext}`, b, mime };
+    dialog(`İrsaliye ${esc(s.irsaliye || '')}`, isPdf(d) ? `<div class="text-center py-3"><i class="bi bi-file-earmark-pdf text-danger" style="font-size:3rem"></i><div class="small mt-2">İrsaliye PDF olarak kayıtlı.</div></div>`
+      : `<img src="${d}" alt="İrsaliye" class="img-fluid rounded-3 border">`,
+      `<button class="btn btn-dark btn-sm" onclick="AndroidApp.openFile(_irsBelge.name,_irsBelge.b,_irsBelge.mime)"><i class="bi bi-box-arrow-up-right"></i> Aç</button>
+       <button class="btn btn-outline-dark btn-sm" onclick="AndroidApp.share(_irsBelge.name,_irsBelge.b,_irsBelge.mime)"><i class="bi bi-share"></i> Paylaş</button>`);
+    return;
+  }
   if (isPdf(d)) {
     const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(d.split(',')[1]), c => c.charCodeAt(0))], { type: 'application/pdf' }));
     dialog(`İrsaliye ${esc(s.irsaliye || '')}`, `<div class="text-center py-3"><i class="bi bi-file-earmark-pdf text-danger" style="font-size:3rem"></i><div class="small mt-2">İrsaliye PDF olarak kayıtlı.</div></div>`,
@@ -788,7 +810,7 @@ function openEkstre() {
   }).join('');
   const html = `<div class="doc-bar">
       <button class="btn btn-light border btn-sm" onclick="closeEkstre()"><i class="bi bi-arrow-left"></i> Kapat</button>
-      <button class="btn btn-dark btn-sm" onclick="window.print()"><i class="bi bi-printer"></i> Yazdır / PDF Kaydet</button></div>
+      <button class="btn btn-dark btn-sm" onclick="printDoc()"><i class="bi bi-printer"></i> Yazdır / PDF Kaydet</button></div>
     <div class="doc-page">
       <div class="d-flex justify-content-between align-items-start gap-3">
         <img src="../logo-yildiz.webp" alt="Yıldız Kumlama Boya" style="height:46px">
@@ -805,6 +827,7 @@ function openEkstre() {
   document.title = `Emanet Ekstresi ${fl.length === 1 ? fl[0].name + ' ' : ''}${today()}`;
   history.pushState({ doc: 1 }, '', '#ekstre');
 }
+function printDoc() { if (APP) APP.print(document.title); else window.print(); }
 function closeEkstre() {
   const v = $('docView'); if (v) v.classList.add('d-none');
   document.title = 'Yıldız Emanet Takip';
@@ -887,13 +910,96 @@ async function deleteFirm(id) {
   if (await rpc('et_delete_firm', { p_id: id }) === undefined) return;
   notify('Firma silindi.'); await loadData();
 }
+// ---------- veriler ve yedek ----------
+async function renderBackup() {
+  const name = await Yedek.io.name(), last = Yedek.last();
+  const izin = await Yedek.needsPermission();
+  const ago = last ? new Date(last).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  $('bkState').innerHTML = !Yedek.canPick()
+    ? '<span class="text-secondary">Bu tarayıcı klasöre otomatik yedeği desteklemiyor; "Yedek dosyası indir" ile elle yedek alın.</span>'
+    : name ? `<div><i class="bi bi-folder-check text-success"></i> Yedek klasörü: <b>${esc(name)}</b></div>
+        <div class="text-secondary">${izin ? '<span class="text-danger">Yedekleme izni gerekiyor, "İzin ver"e basın.</span>' : ago ? 'Son yedek: ' + ago : 'Henüz yedek alınmadı.'}</div>`
+    : '<span class="text-danger"><i class="bi bi-exclamation-triangle"></i> Yedek klasörü seçilmedi. Telefon kaybolursa veya uygulama silinirse veriler gider; lütfen bir klasör seçin.</span>';
+  $('bkAllow').classList.toggle('d-none', !izin);
+  $('bkPick').innerHTML = `<i class="bi bi-folder2-open me-1"></i>${name ? 'Klasörü değiştir' : 'Yedek klasörü seç'}`;
+  $('bkPick').classList.toggle('d-none', !Yedek.canPick());
+  $('bkNow').classList.toggle('d-none', !name);
+  $('bkFolderRestore').classList.toggle('d-none', !name);
+  $('passOff').classList.toggle('d-none', !LDB.hasPass());
+  $('logoutBtn').classList.toggle('d-none', !LDB.hasPass());
+}
+async function pickBackupFolder() {
+  let n = '';
+  try { n = await Yedek.pick(); } catch (e) { if (e.name !== 'AbortError') notify('Klasör seçilemedi: ' + e.message, 'danger'); }
+  if (n) { notify(`Yedek klasörü: ${n}. Yedek alınıyor…`); await Yedek.run(); }
+  renderBackup();
+}
+async function allowBackup() { if (await Yedek.allow()) { await Yedek.run(); notify('Yedek alındı.'); } renderBackup(); }
+async function backupNow() { await Yedek.run(); renderBackup(); if (Yedek.last()) notify('Yedek alındı.'); }
+async function applyRestore(obj, kaynak) {
+  const n = obj && obj.db ? `${(obj.db.firms || []).length} firma, ${(obj.db.products || []).length} ürün, ${(obj.db.shipments || []).length} sevkiyat` : '';
+  if (!confirm(`${kaynak} geri yüklensin mi?\n${n}${obj.tarih ? '\nYedek tarihi: ' + new Date(obj.tarih).toLocaleString('tr-TR') : ''}\n\nTelefondaki mevcut verilerin yerine geçer.`)) return;
+  try { await LDB.restore(obj); } catch (e) { return notify(e.message, 'danger'); }
+  aiKeyCache = null; notify('Veriler geri yüklendi.'); await loadData();
+}
+async function restoreFromFolder() {
+  try { await applyRestore(await Yedek.fromFolder(), 'Klasördeki yedek'); } catch (e) { notify(e.message, 'danger'); }
+}
+function restoreFromFile() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    try { await applyRestore(JSON.parse(await f.text()), `"${f.name}"`); } catch (e) { notify('Yedek okunamadı: ' + e.message, 'danger'); }
+  };
+  inp.click();
+}
+async function downloadFullBackup() {
+  const obj = await LDB.dump(true);
+  const name = `EmanetTakip-tam-yedek-${today()}.json`;
+  const blob = new Blob([JSON.stringify(obj)], { type: 'application/json' });
+  if (APP) return saveOrShare(name, blob, 'application/json');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  notify('Yedek dosyası indirildi (irsaliye belgeleri dahil).');
+}
+// Eski online sistemdeki (Supabase) verileri bir kez telefona aktarır
+const ESKI_SUNUCU = { url: 'https://evdjvraahljpytwagfyd.supabase.co', key: 'sb_publishable_sBSQOObiY5b-8scjeDOqSg_la-npD7J' };
+async function importFromServer() {
+  const pw = prompt('Eski sistemin şifresini yazın (verileri telefona aktarmak için):');
+  if (!pw) return;
+  const call = async (fn, extra = {}) => {
+    const r = await fetch(`${ESKI_SUNUCU.url}/rest/v1/rpc/${fn}`, { method: 'POST',
+      headers: { apikey: ESKI_SUNUCU.key, Authorization: 'Bearer ' + ESKI_SUNUCU.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_pass: pw, ...extra }) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error((j && j.message) || 'HTTP ' + r.status);
+    return j;
+  };
+  $('bkImport').disabled = true;
+  try {
+    notify('Eski sunucudan veriler alınıyor…', 'info');
+    const d = await call('et_data');
+    const key = await call('et_get_ai_key').catch(() => null);
+    const obj = { app: 'emanet-takip', surum: 1, tarih: new Date().toISOString(), photos: {},
+      db: { v: 1, seq: 1, cfg: key ? { gemini_key: key } : {}, firms: d.firms || [], products: d.products || [], shipments: d.shipments || [], moves: d.moves || [] } };
+    if (LDB.hasPass()) obj.db.cfg.pass = (await LDB.dump(false)).db.cfg.pass;
+    for (const id of d.photos || []) { try { const ph = await call('et_get_photo', { p_id: id }); if (ph) obj.photos[id] = ph; } catch (e) { /* belge alınamadı */ } }
+    await applyRestore(obj, 'Eski sunucudaki veriler');
+  } catch (e) {
+    notify(/fetch|network|load/i.test(e.message) ? 'Eski sunucuya bağlanılamadı (Supabase projesi kapalı olabilir).' : 'Aktarılamadı: ' + e.message, 'danger');
+  } finally { $('bkImport').disabled = false; }
+}
+async function removePass() {
+  if (!confirm('Şifre kaldırılsın mı? Uygulama açılışta şifre sormaz.')) return;
+  if (await rpc('et_set_pass', { p_new: '' }) === undefined) return;
+  lsSet(PASS_KEY, null); notify('Şifre kaldırıldı.'); renderBackup();
+}
 async function changePass() {
   const a = $('newPass').value, b = $('newPass2').value;
   if (a.length < 4) return notify('Yeni şifre en az 4 karakter olmalı.', 'warning');
   if (a !== b) return notify('Şifreler aynı değil.', 'warning');
   if (await rpc('et_set_pass', { p_new: a }) === undefined) return;
   pass = a; lsSet(PASS_KEY, a); $('newPass').value = $('newPass2').value = '';
-  notify('Şifre değiştirildi.');
+  notify('Şifre kaydedildi.'); renderBackup();
 }
 
 // ---------- pencere ----------
@@ -970,18 +1076,33 @@ function exportExcel(onlyReport) {
     sheets.push({ name: 'Ekle-Düş Hareketleri', rows: mv, widths: [11, 18, 11, 34, 11, 30] });
   }
   const blob = xlsxBuild(sheets);
+  window._lastXlsx = blob;
+  const fname = `Emanet Takip ${onlyReport ? 'Rapor ' : ''}${today()}.xlsx`;
+  if (APP) { saveOrShare(fname, blob, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); return; }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = `Emanet Takip ${onlyReport ? 'Rapor ' : ''}${today()}.xlsx`;
+  a.href = URL.createObjectURL(blob); a.download = fname;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-  window._lastXlsx = blob;
   notify('Excel dosyası indirildi.');
+}
+// Android: dosyayı yedek klasörüne kaydeder ve paylaşma menüsünü açar (WhatsApp, Drive, Dosyalar…)
+function blobB64(blob) { return new Promise(r => { const f = new FileReader(); f.onload = () => r(String(f.result).split(',')[1]); f.readAsDataURL(blob); }); }
+async function saveOrShare(name, blob, mime) {
+  const b = await blobB64(blob);
+  const saved = APP.folderName() && APP.writeBase64('Raporlar/' + name, b);
+  APP.share(name, b, mime);
+  notify(saved ? `Yedek klasöründe Raporlar içine kaydedildi.` : 'Dosya hazır, paylaşma menüsünden kaydedin.');
 }
 
 // ---------- başlangıç ----------
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-document.addEventListener('visibilitychange', () => { if (!document.hidden && pass) loadData(); });
-(function start() {
+if (!APP && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+document.addEventListener('visibilitychange', () => { if (document.hidden && pass) Yedek.run(); });
+document.addEventListener('yedek-alindi', () => { if (current === 'ayar') renderBackup(); });
+document.addEventListener('yedek-hata', e => notify('Yedek alınamadı: ' + e.detail + '. Ayarlar\'dan klasörü yeniden seçin.', 'danger'));
+(async function start() {
+  try { await LDB.init(); } catch (e) { return notify('Telefon hafızası açılamadı: ' + e.message, 'danger'); }
+  if (!LDB.hasPass()) return enter('');
+  $('login').classList.remove('d-none');
   const saved = lsGet(PASS_KEY);
   if (saved) login(saved); else $('loginPass').focus();
 })();

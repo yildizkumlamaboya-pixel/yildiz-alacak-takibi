@@ -1,0 +1,5 @@
+{
+  "redirects": [
+    { "source": "/takip/EmanetTakip.apk", "destination": "https://github.com/yildizkumlamaboya-pixel/yildiz-alacak-takibi/releases/download/apk-takip/EmanetTakip.apk", "permanent": false }
+  ]
+}
