@@ -173,7 +173,7 @@ let prev = navStack.pop();
 while (prev && prev === currentTab) prev = navStack.pop();
 if (!prev && currentTab !== 'tabAna') prev = 'tabAna';
 if (!prev) return false;
-if (!TABS.includes(prev) || (prev === 'tabSevkEt' && isAdmin()) || (prev === 'tabUrun' && !isAdmin())) prev = 'tabAna';
+if (!TABS.includes(prev) || prev === 'tabIrs' || (prev === 'tabSevkEt' && isAdmin()) || (prev === 'tabUrun' && !isAdmin())) prev = 'tabAna';
 switchTab(prev, true);
 return true;
 }
@@ -254,7 +254,7 @@ $('settingsBtn').classList.toggle('active', tabId === 'tabAyarlar');
 updateSeg();
 if (tabId === 'tabRapor') loadReport();
 if (tabId === 'tabSevkEt' && !isAdmin()) sevkPad = preparePad($('sevkSigCanvas'), sevkPad);
-if (tabId === 'tabAyarlar' && isAdmin()) { loadUsers(); loadBackups(); loadAudit(); }
+if (tabId === 'tabAyarlar' && isAdmin()) { loadUsers(); loadBackups(); loadAudit(); aiDurum(); }
 window.scrollTo(0, 0);
 }
 function render() {
@@ -512,14 +512,14 @@ return `
 ${isAdmin() ? firmLogo(s.supplier, 20) : ''}<span class="badge text-bg-light border fw-medium">${esc(s.supplier)}</span>
 <span class="fw-semibold small">#${esc(s.irsaliye_no)}</span>
 </div>
-<div class="tiny text-secondary mt-1">${s.order_id ? `<i class="bi bi-clipboard-check"></i> ${orderNoById(s.order_id)} • ` : ''}Düzenleyen: ${esc(s.prepared_by || '-')}${s.received_by ? ` • Teslim alan: ${esc(s.received_by)}` : ''}</div>
+<div class="tiny text-secondary mt-1">${s.entry_source === 'irsaliye' ? `<span class="text-success"><i class="bi bi-camera"></i> İrsaliyeden girildi</span> • ` : ''}${s.order_id ? `<i class="bi bi-clipboard-check"></i> ${orderNoById(s.order_id)} • ` : ''}Düzenleyen: ${esc(s.prepared_by || '-')}${s.received_by ? ` • Teslim alan: ${esc(s.received_by)}` : ''}</div>
 </div>
 <div class="text-end">${statusBadge(s)}</div>
 </div>
 <div class="border-top pt-1">${itemLines(s)}</div>
 ${s.items.length > 1 ? `<div class="item-line border-top mt-1 pt-1 text-secondary"><span>Toplam</span><span>${pending ? num(shipQty(s)) : num(shipRecv(s))} L</span></div>` : ''}
 <div class="text-secondary tiny mt-2">
-<i class="bi bi-clock"></i> ${dt(s.created_at)}
+<i class="bi bi-clock"></i> ${s.entry_source === 'irsaliye' && s.ship_date ? 'Sevk ' + irsTarih(s.ship_date) : dt(s.created_at)}
 ${s.approved_at ? ` • <i class="bi bi-check2-circle"></i> ${dt(s.approved_at)}` : ''}
 ${s.updated_at ? ` • <span class="text-primary"><i class="bi bi-pencil"></i> Düzenlendi</span>` : ''}
 </div>
@@ -527,10 +527,13 @@ ${pending && isAdmin() ? `
 <button onclick="event.stopPropagation(); openApprove(${s.id})" class="btn btn-sm btn-dark w-100 mt-3">
 <i class="bi bi-pen me-1"></i>Teslim Al & İmzala
 </button>` : ''}
-${!pending ? `
-<button onclick="event.stopPropagation(); openDoc(${s.id})" class="btn btn-sm btn-outline-secondary w-100 mt-2">
+${!pending || s.has_photo ? `<div class="d-flex gap-2 mt-2">
+${!pending ? `<button onclick="event.stopPropagation(); openDoc(${s.id})" class="btn btn-sm btn-outline-secondary flex-fill">
 <i class="bi bi-file-earmark-text me-1"></i>Teslimat Belgesi
 </button>` : ''}
+${s.has_photo ? `<button onclick="event.stopPropagation(); busy(this, () => irsBelge(${s.id}))" class="btn btn-sm btn-outline-secondary flex-fill">
+<i class="bi bi-image me-1"></i>İrsaliye
+</button>` : ''}</div>` : ''}
 ${canEdit ? `
 <div class="d-flex gap-2 mt-2">
 <button onclick="event.stopPropagation(); openEdit(${s.id})" class="btn btn-sm btn-light border flex-fill"><i class="bi bi-pencil me-1"></i>Düzenle</button>

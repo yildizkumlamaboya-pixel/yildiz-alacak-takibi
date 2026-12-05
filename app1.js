@@ -21,8 +21,8 @@ let bayiEditingNew = false, editingProduct = null, editingCat = null;
 let META = { packs: {}, hards: {}, logos: {} };
 let channel = null, reloadTimer = null;
 let currentTab = 'tabAna', navStack = [], exitTimer = null;
-const TABS = ['tabAna', 'tabOnay', 'tabSiparis', 'tabStok', 'tabSevkEt', 'tabUrun', 'tabRapor', 'tabAyarlar'];
-const TAB_PARENT = { tabSevkEt: 'tabOnay', tabUrun: 'tabStok' };
+const TABS = ['tabAna', 'tabOnay', 'tabSiparis', 'tabStok', 'tabSevkEt', 'tabIrs', 'tabUrun', 'tabRapor', 'tabAyarlar'];
+const TAB_PARENT = { tabSevkEt: 'tabOnay', tabIrs: 'tabOnay', tabUrun: 'tabStok' };
 const approveModal = new bootstrap.Modal('#approveModal');
 const editModal = new bootstrap.Modal('#editModal');
 const detailModal = new bootstrap.Modal('#detailModal');
@@ -417,8 +417,9 @@ if (h) h.textContent = !pk ? '' : (b > 0 || hq > 0)
 : packTxt(pk, hl);
 if (pk) { anyPack = true; tk += b / pk; if (hasHard) hk += hq / hl; }
 });
-if (id !== 'sevkItems') return;
-$('sevkTotal').innerText = rows.length ? `${rows.length} kalem • Toplam ${num(total)} L${anyPack && tk ? ` • ${num(r2(tk))} teneke${hk ? ` + ${num(r2(hk))} sertleştirici` : ''}` : ''}` : '';
+const totEl = id === 'sevkItems' ? $('sevkTotal') : id === 'irsItems' ? $('irsTotal') : null;
+if (!totEl) return;
+totEl.innerText = rows.length ? `${rows.length} kalem • Toplam ${num(total)} L${anyPack && tk ? ` • ${num(r2(tk))} teneke${hk ? ` + ${num(r2(hk))} sertleştirici` : ''}` : ''}` : '';
 }
 function readItems(id) {
 const ed = editors[id];

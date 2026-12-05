@@ -120,6 +120,7 @@ main.container { max-width: 1120px !important; padding-left: 1.5rem; padding-rig
 #tabSiparis > .card:first-child, #tabUrun > .card:first-child, #tabRapor > .card:first-child { grid-column: 1; grid-row: 1 / span 20; position: sticky; top: 76px; }
 #tabSiparis > *:not(.card:first-child), #tabUrun > *:not(.card:first-child), #tabRapor > *:not(.card:first-child) { grid-column: 2; }
 #tabSevkEt > .card { max-width: 640px; }
+#tabIrs > .card { max-width: 760px; }
 .toast-container { left: calc(50% + 116px) !important; }
 }
 @media screen and (min-width: 1280px) {
@@ -189,6 +190,7 @@ main.container { max-width: 1120px !important; padding-left: 1.5rem; padding-rig
 </section>
 <section id="tabOnay" class="d-none">
 <button id="sevkNewBtn" class="btn btn-dark w-100 mb-3 py-2 d-none" onclick="switchTab('tabSevkEt')"><i class="bi bi-send me-1"></i>Sevkiyat Bildir</button>
+<button id="irsNewBtn" class="btn btn-warning w-100 mb-3 py-2 fw-semibold admin-only d-none" onclick="irsNew()"><i class="bi bi-camera me-1"></i>İrsaliye Gir (Fotoğrafla)</button>
 <div id="pendingAlert"></div>
 <div class="d-flex justify-content-between align-items-center mb-2 px-1">
 <span class="section-title">Sevkiyat & Teslimat</span>
@@ -284,6 +286,48 @@ main.container { max-width: 1120px !important; padding-left: 1.5rem; padding-rig
 </div>
 <div id="stockList" class="mb-2"></div>
 <div id="stockPager" class="mb-4"></div>
+</section>
+<section id="tabIrs" class="d-none">
+<div class="card p-3">
+<div class="d-flex justify-content-between align-items-center mb-2">
+<span class="section-title"><i class="bi bi-camera me-1"></i>İrsaliye Gir</span>
+<span class="badge text-bg-success bg-opacity-75">Direkt teslim alınır</span>
+</div>
+<div class="tiny text-secondary mb-3">Gelen irsaliyenin fotoğrafını çekin veya PDF'ini seçin; firma, irsaliye no, sevk tarihi ve emanet ürünlerin miktarları otomatik dolar. Siparişsiz girilir, kaydedince emanet stoktan düşer.</div>
+<div class="d-flex gap-2 mb-2">
+<button type="button" class="btn btn-dark flex-fill" onclick="$('irsCam').click()"><i class="bi bi-camera me-1"></i>Fotoğraf Çek</button>
+<button type="button" class="btn btn-outline-dark flex-fill" onclick="$('irsFile').click()"><i class="bi bi-images me-1"></i>Galeri / PDF</button>
+</div>
+<input type="file" id="irsCam" accept="image/*" capture="environment" class="d-none" onchange="irsSecildi(this)">
+<input type="file" id="irsFile" accept="image/*,application/pdf" class="d-none" onchange="irsSecildi(this)">
+<div id="irsBox" class="mb-3 d-none"></div>
+<div class="row g-2">
+<div class="col-12 col-sm-6">
+<label class="small-label">Firma</label>
+<select id="irsFirm" class="form-select mb-2" onchange="irsFirmChanged()"></select>
+</div>
+<div class="col-6 col-sm-3">
+<label class="small-label">İrsaliye No</label>
+<input type="text" id="irsNo" class="form-control mb-2" placeholder="ABC2026000123">
+</div>
+<div class="col-6 col-sm-3">
+<label class="small-label">Sevk Tarihi</label>
+<input type="date" id="irsDate" class="form-control mb-2">
+</div>
+</div>
+<label class="small-label">İrsaliyeyi Düzenleyen <span class="text-secondary">(isteğe bağlı)</span></label>
+<input type="text" id="irsPrep" class="form-control mb-3" placeholder="Firma personeli">
+<div class="d-flex justify-content-between align-items-center mb-2">
+<span class="small-label mb-0">Gelen Emanet Ürünler (teneke veya litre)</span>
+<span class="tiny text-secondary" id="irsTotal"></span>
+</div>
+<div id="irsItems" class="mb-3"></div>
+<label class="small-label">Teslim Alan</label>
+<div id="irsRecv" class="mb-2"></div>
+<input type="text" id="irsNote" class="form-control mb-3" placeholder="Not (isteğe bağlı)">
+<button id="irsSave" onclick="busy(this, irsKaydet)" class="btn btn-dark w-100 py-2"><i class="bi bi-check2-circle me-1"></i>Kaydet & Teslim Al</button>
+<div class="text-secondary tiny mt-2 text-center">Kayıt "Teslim Alındı" olarak düşer. Gerekirse sevkiyat kartından onayı geri alabilir, düzenleyebilir veya silebilirsiniz.</div>
+</div>
 </section>
 <section id="tabSevkEt" class="d-none">
 <div class="card p-3">
@@ -485,6 +529,23 @@ main.container { max-width: 1120px !important; padding-left: 1.5rem; padding-rig
 <label class="small-label">Yeni Şifre (Tekrar)</label>
 <input type="password" id="pwNew2" class="form-control mb-3" autocomplete="new-password">
 <button onclick="busy(this, changeOwnPassword)" class="btn btn-dark w-100">Şifreyi Güncelle</button>
+</div>
+<div class="card p-3 mb-3 admin-only d-none">
+<div class="section-title mb-2"><i class="bi bi-stars me-1"></i>İrsaliye Okuma (Gemini)</div>
+<div class="small text-secondary mb-2">İrsaliye fotoğrafını otomatik okumak için Google AI Studio'dan aldığınız Gemini API anahtarı. Anahtar yalnızca yönetici hesabında saklanır.</div>
+<div id="aiState" class="small mb-2"></div>
+<div class="input-group">
+<input type="password" id="aiKey" class="form-control" placeholder="AIza... veya AQ...." autocomplete="off">
+<button class="btn btn-dark" onclick="busy(this, aiKaydet)">Kaydet</button>
+</div>
+</div>
+<div class="card p-3 mb-3 admin-only d-none">
+<div class="section-title mb-2"><i class="bi bi-box-arrow-in-down me-1"></i>Emanet Takip'ten Aktar</div>
+<div class="small text-secondary mb-2">Emanet Takip uygulamasında girdiğiniz sevkiyatları buraya aktarır; burada olmayan irsaliyeler teslim alınmış olarak eklenir ve emanet stoktan düşer. Önce listeyi gösterir, seçtiklerinizi aktarır.</div>
+<div class="d-grid gap-2">
+<button class="btn btn-outline-dark" onclick="etDosyaSec()"><i class="bi bi-file-earmark-arrow-up me-1"></i>Emanet Takip yedek dosyasından</button>
+<button class="btn btn-outline-dark" onclick="busy(this, etOnline)"><i class="bi bi-cloud-download me-1"></i>Online Emanet Takip verisinden</button>
+</div>
 </div>
 <div class="card p-3 mb-3 admin-only d-none">
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -793,5 +854,6 @@ main.container { max-width: 1120px !important; padding-left: 1.5rem; padding-rig
 <script src="app3.js"></script>
 <script src="app4.js"></script>
 <script src="app5.js"></script>
+<script src="app6.js"></script>
 </body>
 </html>
