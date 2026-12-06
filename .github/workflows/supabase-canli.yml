@@ -1,6 +1,9 @@
 # Supabase ücretsiz planda 7 gün hareketsiz kalan proje duraklatılır.
-# Bu iş her gün veritabanına küçük bir okuma isteği gönderir; proje hep açık kalır.
-# (Emanet Stok ve Emanet Takip aynı Supabase projesini kullanır.)
+# Bu iş her gün tüm projelerin veritabanına küçük bir okuma isteği gönderir; projeler hep açık kalır.
+#   evdjvraahljpytwagfyd : Emanet Stok + Emanet Takip
+#   enrjmcrzjbqxsknnxvkx : Sevkiyat, Boya Maliyet, PDKS, Özlük, Bakım/Belge Takip, Kader Düellosu, Gökkule
+#   gadyhjtohwooxvpoqywm : Şube Takip (Subecontrol)
+# Yeni bir Supabase projesi eklenirse aşağıdaki listeye bir satır eklemek yeter.
 name: Supabase canlı tut
 
 on:
@@ -15,18 +18,25 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: Veritabanına istek gönder
-        env:
-          URL: https://evdjvraahljpytwagfyd.supabase.co
-          KEY: sb_publishable_sBSQOObiY5b-8scjeDOqSg_la-npD7J
+      - name: Tüm projelere istek gönder
         run: |
-          for i in 1 2 3; do
-            code=$(curl -s -o out.json -w '%{http_code}' -X POST "$URL/rest/v1/rpc/portal_login" \
-              -H "apikey: $KEY" -H "Content-Type: application/json" -d '{"p_name":"canli-tut","p_pass":"-"}')
-            echo "Deneme $i: HTTP $code"
-            if [ "$code" = "200" ]; then echo "Supabase açık."; exit 0; fi
-            sleep 20
-          done
-          echo "::error::Supabase yanıt vermedi (HTTP $code). Proje duraklatılmış olabilir: supabase.com panelinden Restore yapın."
-          cat out.json || true
-          exit 1
+          # ad | adres | anahtar (herkese açık publishable) | istek yolu | gövde
+          cat > projeler.txt <<'LISTE'
+          Emanet Stok + Emanet Takip|https://evdjvraahljpytwagfyd.supabase.co|sb_publishable_sBSQOObiY5b-8scjeDOqSg_la-npD7J|rpc/portal_login|{"p_name":"canli-tut","p_pass":"-"}
+          Sevkiyat ve diğerleri|https://enrjmcrzjbqxsknnxvkx.supabase.co|sb_publishable_RCyFDtcJVO1bz6civiZ0ZQ_GC6v41FV|rpc/canli_tut|{}
+          Şube Takip|https://gadyhjtohwooxvpoqywm.supabase.co|sb_publishable_MLWV3xpqz-wqM_nnejooww_iyXEOm9f|rpc/canli_tut|{}
+          LISTE
+          hata=0
+          while IFS='|' read -r ad url key yol govde; do
+            ad=$(echo "$ad" | sed 's/^ *//'); [ -z "$ad" ] && continue
+            ok=0
+            for i in 1 2 3; do
+              code=$(curl -s -o out.json -w '%{http_code}' -X POST "$url/rest/v1/$yol" \
+                -H "apikey: $key" -H "Content-Type: application/json" -d "$govde")
+              if [ "$code" = "200" ]; then ok=1; break; fi
+              sleep 15
+            done
+            if [ $ok = 1 ]; then echo "✅ $ad: açık"
+            else echo "::error::❌ $ad yanıt vermedi (HTTP $code). Proje duraklatılmış olabilir: supabase.com panelinden Restore yapın."; cat out.json; echo; hata=1; fi
+          done < projeler.txt
+          exit $hata
