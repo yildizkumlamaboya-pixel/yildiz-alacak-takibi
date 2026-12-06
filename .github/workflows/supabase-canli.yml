@@ -21,8 +21,8 @@ jobs:
           KEY: sb_publishable_sBSQOObiY5b-8scjeDOqSg_la-npD7J
         run: |
           for i in 1 2 3; do
-            code=$(curl -s -o out.json -w '%{http_code}' -X POST "$URL/rest/v1/rpc/portal_login_list" \
-              -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}')
+            code=$(curl -s -o out.json -w '%{http_code}' -X POST "$URL/rest/v1/rpc/portal_login" \
+              -H "apikey: $KEY" -H "Content-Type: application/json" -d '{"p_name":"canli-tut","p_pass":"-"}')
             echo "Deneme $i: HTTP $code"
             if [ "$code" = "200" ]; then echo "Supabase açık."; exit 0; fi
             sleep 20
