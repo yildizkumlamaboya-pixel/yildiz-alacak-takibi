@@ -1,0 +1,32 @@
+# Supabase ücretsiz planda 7 gün hareketsiz kalan proje duraklatılır.
+# Bu iş her gün veritabanına küçük bir okuma isteği gönderir; proje hep açık kalır.
+# (Emanet Stok ve Emanet Takip aynı Supabase projesini kullanır.)
+name: Supabase canlı tut
+
+on:
+  schedule:
+    - cron: '17 4 * * *'   # her gün 07:17 (Türkiye)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/supabase-canli.yml']
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Veritabanına istek gönder
+        env:
+          URL: https://evdjvraahljpytwagfyd.supabase.co
+          KEY: sb_publishable_sBSQOObiY5b-8scjeDOqSg_la-npD7J
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o out.json -w '%{http_code}' -X POST "$URL/rest/v1/rpc/portal_login_list" \
+              -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}')
+            echo "Deneme $i: HTTP $code"
+            if [ "$code" = "200" ]; then echo "Supabase açık."; exit 0; fi
+            sleep 20
+          done
+          echo "::error::Supabase yanıt vermedi (HTTP $code). Proje duraklatılmış olabilir: supabase.com panelinden Restore yapın."
+          cat out.json || true
+          exit 1
